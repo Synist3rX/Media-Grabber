@@ -107,6 +107,22 @@ class MediaGrabber:
             return custom_location
         return shutil.which("ffmpeg") or "ffmpeg"
 
+    def _normalize_time(self, seconds: int = 0) -> str:
+        if type(seconds) == float:
+            seconds = int(seconds)
+        if type(seconds) != int:
+            return seconds
+        h = seconds // 3600
+        m = (seconds // 60) % 60
+        s = seconds % 60
+        if h == 0 and m == 0:
+            duration = f"{s:02}s"
+        elif h == 0 and m > 0:
+            duration = f"{m:02}:{s:02}"
+        else:
+            duration = f"{h:02}:{m:02}:{s:02}"
+        return duration
+
     # ------------------------------------------------------------------
     # Ejecución DRY de Subprocesos
     # ------------------------------------------------------------------
@@ -605,6 +621,7 @@ class MediaGrabber:
                 ]
             })
 
+        info_dict = None
         downloaded_file: Optional[str] = None
         try:
             with YoutubeDL(ydl_opts) as ydl:
@@ -643,6 +660,29 @@ class MediaGrabber:
             self._process_subtitles(url, downloaded_file, target_dir, config)
 
         print(f"{Colors.GREEN}[✔ Success]{Colors.ENDC} Process finished for URL: {url}\n")
+
+        if info_dict:
+            fulltitle = info_dict.get('fulltitle')
+            resolution = info_dict.get('resolution')
+            filesize_approx = info_dict.get('filesize_approx')
+            duration = info_dict.get('duration')
+            view_count = info_dict.get('view_count')
+            description = info_dict.get('description')
+            if fulltitle:
+                print(f"{Colors.GREEN}Title:{Colors.ENDC} {fulltitle}")
+            if resolution:
+                print(f"{Colors.GREEN}Resolution:{Colors.ENDC} {resolution}")
+            if filesize_approx:
+                mb = filesize_approx / 1_000_000
+                print(f"{Colors.GREEN}Filesize (Approx):{Colors.ENDC} {mb:.2f} MB")
+            if duration:
+                duration = self._normalize_time(duration)
+                print(f"{Colors.GREEN}Duration:{Colors.ENDC} {duration}")
+            print(f"{Colors.GREEN}Format:{Colors.ENDC} {self.merge_output_format}")
+            if view_count:
+                print(f"{Colors.GREEN}View Count:{Colors.ENDC} {view_count}")
+            if description:
+                print(f"{Colors.GREEN}Description:{Colors.ENDC} {description}")
 
         if config.compress and not config.audio_only and downloaded_file and os.path.exists(downloaded_file):
             downloaded_file = self._compress_video(downloaded_file, crf=DEFAULT_COMPRESS_CRF)
