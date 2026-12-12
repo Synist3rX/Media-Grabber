@@ -1,9 +1,11 @@
 import os
 import sys
+import json
 import shutil
 import atexit
 import argparse
 import subprocess
+from datetime import datetime
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any, Tuple
 from yt_dlp import YoutubeDL
@@ -82,6 +84,7 @@ class DownloadConfig:
     playlist_items: Optional[str] = None
     custom_format: Optional[str] = None
     custom_resolution: Optional[str] = None
+    save_metadata: bool = False
 
 
 class MediaGrabber:
@@ -122,6 +125,39 @@ class MediaGrabber:
         else:
             duration = f"{h:02}:{m:02}:{s:02}"
         return duration
+
+    def _export_metadata(self, info_dict: Dict[str, Any], downloaded_file: Optional[str], target_dir: str) -> Optional[str]:
+        """Extrae metadatos relevantes de info_dict y los guarda en un archivo JSON."""
+        if not info_dict:
+            return None
+
+        metadata: Dict[str, Any] = {
+            "title": info_dict.get("title"),
+            "uploader": info_dict.get("uploader") or info_dict.get("channel") or info_dict.get("creator"),
+            "upload_date": info_dict.get("upload_date"),
+            "duration": info_dict.get("duration"),
+            "webpage_url": info_dict.get("webpage_url"),
+            "extractor": info_dict.get("extractor_key") or info_dict.get("extractor"),
+            "description": info_dict.get("description"),
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+        }
+
+        if downloaded_file:
+            base_no_ext, _ = os.path.splitext(downloaded_file)
+            meta_path = f"{base_no_ext}.info.json"
+        else:
+            safe_title = info_dict.get("title") or "media_metadata"
+            os.makedirs(target_dir, exist_ok=True)
+            meta_path = os.path.join(target_dir, f"{safe_title}.info.json")
+
+        try:
+            with open(meta_path, "w", encoding="utf-8") as f:
+                json.dump(metadata, f, ensure_ascii=False, indent=2)
+            print(f"{Colors.BLUE}[i]{Colors.ENDC} Metadata exported to: {os.path.basename(meta_path)}")
+            return meta_path
+        except Exception as e:
+            print(f"{Colors.WARNING}[⚠️ Warning]{Colors.ENDC} Could not export metadata: {e}")
+            return None
 
     # ------------------------------------------------------------------
     # Ejecución DRY de Subprocesos
@@ -638,7 +674,7 @@ class MediaGrabber:
 
                     if config.time_range:
                         print(f"{Colors.YELLOW}[i]{Colors.ENDC} Note: yt-dlp suppresses progress bars during range trimming (-tr). Please wait while the segment is processed...")
-                
+
                 info_dict = ydl.extract_info(url, download=True)
                 if info_dict:
                     req = info_dict.get('requested_downloads', [])
@@ -646,7 +682,11 @@ class MediaGrabber:
 
                 if not config.audio_only and self.merge_output_format and downloaded_file:
                     possible_merged = f"{os.path.splitext(downloaded_file)[0]}.{self.merge_output_format}"
-                    if os.path.exists(possible_merged): downloaded_file = possible_merged
+                    if os.path.exists(possible_merged):
+                        downloaded_file = possible_merged
+
+                if config.save_metadata and info_dict:
+                    self._export_metadata(info_dict, downloaded_file, target_dir)
 
         except KeyboardInterrupt:
             print(f"\n{Colors.FAIL}[!]{Colors.ENDC} Download cancelled.")
@@ -714,15 +754,16 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("-r", "--ratelimit", nargs="?", const=DEFAULT_RATELIMIT, default=None, help=f"Maximum download rate (e.g. '-r' defaults to {DEFAULT_RATELIMIT}, or specify like '500k', '2m')")
     parser.add_argument("-o", "--organize", action="store_true", help="Automatically organize downloads into category subfolders (Video, Audio, Playlists)")
     parser.add_argument("-n", "--notify", action="store_true", help="Send a native desktop notification upon completion")
+    parser.add_argument("-m", "--metadata", action="store_true", help="Export video/audio metadata (including description) to a .info.json file")
     parser.add_argument("-si", "--sleep-interval", type=int, default=DEFAULT_SLEEP_INTERVAL, help="Minimum seconds to sleep between downloads")
     parser.add_argument("-c", "--cookies", nargs="?", const="chrome", default=None, help="Extract cookies from browser (default: chrome)")
     parser.add_argument("-cf", "--cookie-file", default=None, help="Path to a cookies.txt file")
     parser.add_argument("-nc", "--no-cookies", action="store_true", help="Bypass automatic detection of cookies")
     parser.add_argument("-nh", "--no-history", action="store_true", help="Bypass recording download history in archive files")
     parser.add_argument("--no-cache", action="store_true", help="Bypass cache checking and session saving")
-    parser.add_argument("-b", "--best", action="store_true", help="Automatic mode: activates subtitles (-s), cleanup (--clean), notify (-n), no-cache (--no-cache), rate-limit (-r), and sleep interval (-si)")
+    parser.add_argument("-b", "--best", action="store_true", help="Automatic mode: activates subtitles (-s), cleanup (--clean), notify (-n), save metadata (-m), no-cache (--no-cache), rate-limit (-r), and sleep interval (-si)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show native yt-dlp log output")
-    
+
     return parser.parse_args()
 
 def apply_best_mode(args: argparse.Namespace) -> None:
@@ -730,13 +771,14 @@ def apply_best_mode(args: argparse.Namespace) -> None:
         args.subtitles = "es"
         args.clean = True
         args.notify = True
+        args.metadata = True
         args.no_cache = True
         args.ratelimit = args.ratelimit or DEFAULT_RATELIMIT
         args.sleep_interval = 5 if args.sleep_interval == DEFAULT_SLEEP_INTERVAL else args.sleep_interval
 
         print(f"{Colors.BLUE}[i]{Colors.ENDC} --best mode activated. Auto-applied settings:")
-        print(f"    - Subtitles: {args.subtitles} | Cleanup: {args.clean} | Notify: {args.notify}")
-        print(f"    - Rate Limit: {args.ratelimit}/s | Sleep: {args.sleep_interval}s")
+        print(f"    - Subtitles: {args.subtitles} | Cleanup: {args.clean} | Notify: {args.notify} | Metadata: {args.metadata}")
+        print(f"    - Rate Limit: {args.ratelimit}/s | Sleep: {args.sleep_interval}s | No Cache: {args.no_cache}")
 
 def build_config(args: argparse.Namespace, custom_format: Optional[str] = None, custom_res: Optional[str] = None) -> DownloadConfig:
     return DownloadConfig(
@@ -754,6 +796,7 @@ def build_config(args: argparse.Namespace, custom_format: Optional[str] = None, 
         time_range=args.time_range,
         organize=args.organize,
         notify=args.notify,
+        save_metadata=args.metadata,
         ratelimit=args.ratelimit,
         sponsorblock=args.sponsorblock,
         split_chapters=args.split_chapters,

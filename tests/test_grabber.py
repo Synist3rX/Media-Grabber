@@ -5,6 +5,8 @@ from unittest.mock import patch, MagicMock, mock_open
 # Importamos las clases de tu script (asumiendo que se llama grabber.py)
 # Si tu archivo se llama grabber_v1.1.0.py, cambia "grabber" por "grabber_v1_1_0"
 from grabber import MediaGrabber, DownloadConfig, DEFAULT_AUDIO_FORMAT
+from grabber import parse_arguments, apply_best_mode, build_config
+
 
 class TestDownloadConfig(unittest.TestCase):
     def test_default_config(self):
@@ -14,6 +16,7 @@ class TestDownloadConfig(unittest.TestCase):
         self.assertEqual(config.audio_format, DEFAULT_AUDIO_FORMAT)
         self.assertFalse(config.sponsorblock)
         self.assertFalse(config.notify)
+        self.assertFalse(config.save_metadata)
         self.assertIsNone(config.time_range)
 
 class TestMediaGrabber(unittest.TestCase):
@@ -114,6 +117,73 @@ class TestMediaGrabber(unittest.TestCase):
         self.assertIn("libx264", cmd_list)
         self.assertIn("-crf", cmd_list)
         self.assertIn("30", cmd_list)
+
+    @patch("builtins.open", new_callable=mock_open)
+    def test_export_metadata_writes_expected_json(self, mock_file):
+        """Verifica que _export_metadata serialice correctamente la descripción y campos clave en .info.json."""
+        import json
+
+        fake_info = {
+            "title": "Test Video Title",
+            "uploader": "Zwemhell",
+            "upload_date": "20261212",
+            "duration": 185,
+            "webpage_url": "https://www.youtube.com/watch?v=abc123",
+            "extractor_key": "Youtube",
+            "description": "Primera línea de descripción.\nSegunda línea con detalles.",
+        }
+
+        result_path = self.grabber._export_metadata(
+            fake_info,
+            downloaded_file="downloads/Zwemhell/Test Video Title.mp4",
+            target_dir="downloads",
+        )
+
+        self.assertEqual(result_path, "downloads/Zwemhell/Test Video Title.info.json")
+        mock_file.assert_called_once_with(
+            "downloads/Zwemhell/Test Video Title.info.json", "w", encoding="utf-8"
+        )
+
+        written_content = "".join(
+            call.args[0] for call in mock_file().write.call_args_list
+        )
+        parsed = json.loads(written_content)
+
+        self.assertEqual(parsed["title"], "Test Video Title")
+        self.assertEqual(parsed["uploader"], "Zwemhell")
+        self.assertEqual(
+            parsed["description"],
+            "Primera línea de descripción.\nSegunda línea con detalles.",
+        )
+        self.assertIn("exported_at", parsed)
+
+    def test_export_metadata_empty_info_returns_none(self):
+        """Verifica que si info_dict está vacío o es None, no intente escribir archivos."""
+        self.assertIsNone(self.grabber._export_metadata({}, "dummy.mp4", "downloads"))
+        self.assertIsNone(self.grabber._export_metadata(None, "dummy.mp4", "downloads"))
+
+
+class TestCLIControllers(unittest.TestCase):
+    @patch("sys.argv", ["grabber.py", "https://example.com/video", "--best"])
+    def test_best_mode_enables_metadata(self):
+        """Verifica que --best active save_metadata automáticamente."""
+        args = parse_arguments()
+        apply_best_mode(args)
+        config = build_config(args)
+
+        self.assertTrue(args.metadata)
+        self.assertTrue(config.save_metadata)
+        self.assertEqual(config.subtitles, "es")
+        self.assertTrue(config.clean_raw)
+        self.assertTrue(config.notify)
+
+    @patch("sys.argv", ["grabber.py", "https://example.com/video", "-m"])
+    def test_metadata_flag_sets_save_metadata(self):
+        """Verifica que -m active save_metadata en DownloadConfig."""
+        args = parse_arguments()
+        config = build_config(args)
+
+        self.assertTrue(config.save_metadata)
 
 
 if __name__ == '__main__':

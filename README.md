@@ -1,4 +1,4 @@
-# Media Grabber
+# Media Grabber v1.2.0
 
 <p align="center">
   <b>Una herramienta CLI robusta, modular y altamente configurable para descargas multimedia en Python.</b>
@@ -196,13 +196,14 @@ python grabber.py "URL_AQUÍ" [OPCIONES]
 | `-r` | `--ratelimit` | Tasa máxima de descarga (ej. valor por defecto `10M`, o especifica como `500k`, `2m`). |
 | `-o` | `--organize` | Organizar automáticamente las descargas en subcarpetas de categorías (`Video`, `Audio`, `Playlists`). |
 | `-n` | `--notify` | Enviar una notificación nativa de escritorio al completar la tarea. |
+| `-m` | `--metadata` | Exporta los metadatos del video o audio (incluyendo la descripción) a un archivo `.info.json` junto a la descarga. |
 | `-si` | `--sleep-interval`| Segundos mínimos de pausa entre descargas. |
 | `-c` | `--cookies` | Extraer cookies del navegador (por defecto: `chrome`). |
 | `-cf` | `--cookie-file` | Ruta a un archivo de texto `cookies.txt`. |
 | `-nc` | `--no-cookies` | Omitir la detección automática de cookies. |
 | `-nh` | `--no-history` | Omitir el registro del historial de descargas en archivos de archivo (*archive*). |
 | *(Ninguna)* | `--no-cache` | Omitir la verificación de caché y el guardado de sesión. |
-| `-b` | `--best` | Modo automático: activa subtítulos (`-s`), limpieza (`--clean`), notificación (`-n`), sin caché (`--no-cache`), límite de tasa (`-r`), e intervalo de espera (`-si 5`). |
+| `-b` | `--best` | Modo automático: activa subtítulos (`-s`), limpieza (`--clean`), notificación (`-n`), metadatos (`-m`), sin caché (`--no-cache`), límite de tasa (`-r`), e intervalo de espera (`-si 5`). |
 | `-v` | `--verbose` | Mostrar la salida de registros nativos de `yt-dlp`. |
 
 ### Ejemplos de Uso
@@ -226,3 +227,21 @@ python grabber.py "URL_AQUÍ" [OPCIONES]
   ```bash
   python grabber.py "https://www.youtube.com/watch?v=..." -b
   ```
+
+* **Exportar metadata explícitamente sin usar `--best`**
+  ```bash
+  python grabber.py "https://www.youtube.com/watch?v=..." -m
+  ```
+
+
+## CHANGELOG:
+
+### [v1.2.0] - 2026-12-12
+
+#### Añadido
+* **Exportación de metadatos (`-m`, `--metadata`)**: Extrae título, autor/canal, fecha de subida, duración, URL de origen, extractor y descripción completa en un archivo `.info.json` junto a la descarga.
+* **Integración en modo automático (`-b`, `--best`)**: Activa automáticamente la exportación de metadatos (`-m`) junto con subtítulos, limpieza, notificaciones y control de tasa.
+* **Pruebas unitarias para metadatos y CLI**: Nuevos tests aislados con `unittest.mock` para `_export_metadata`, `apply_best_mode` y `build_config`.
+
+#### Mejorado
+* **Documentación (`README.md`)**: Añadida sección de plataformas soportadas (YouTube, Facebook, Instagram y ecosistema `yt-dlp`) y actualizada la tabla de banderas CLI.
